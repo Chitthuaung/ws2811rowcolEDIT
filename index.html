@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>RGB Pixel Editor · ESP32 WS2812B Matrix</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans Myanmar', sans-serif;
+      background-color: #f3f4f6;
+      color: #111827;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .code-font {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    /* Prevent pull-to-refresh / scrolling while dragging on the LED grid */
+    #pixelGrid {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .pixel-cell {
+      aspect-ratio: 1 / 1;
+      transition: transform 0.06s ease, background-color 0.08s ease;
+    }
+    .pixel-cell:hover {
+      transform: scale(1.1);
+      z-index: 10;
+    }
+    /* Custom scrollbar for code output */
+    .code-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .code-scroll::-webkit-scrollbar-track {
+      background: #e5e7eb;
+      border-radius: 9999px;
+    }
+    .code-scroll::-webkit-scrollbar-thumb {
+      background: #9ca3af;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen py-4 px-3 sm:py-8 sm:px-6 flex justify-center">
+
+  <!-- Main Mobile-First Container Card -->
+  <main class="w-full max-w-xl bg-white rounded-3xl shadow-sm border border-gray-200/90 p-4 sm:p-6 space-y-6">
+
+    <!-- Header -->
+    <header class="flex items-start justify-between gap-3 pb-4 border-b border-gray-100">
+      <div>
+        <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-gray-900">RGB Pixel Editor</h1>
+        <p id="headerSubtitle" class="text-xs sm:text-sm text-gray-500 mt-1 font-medium">ESP32 &middot; WS2812B &middot; 16 &times; 25</p>
+      </div>
+      <span id="headerPixelBadge" class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 shrink-0">
+        400 Pixels
+      </span>
+    </header>
+
+    <!-- Section 0: Matrix Size Configuration (Rows & Columns) -->
+    <section aria-labelledby="sec-size" class="bg-gray-50/90 rounded-2xl border border-gray-200/80 p-3.5 sm:p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 id="sec-size" class="text-sm sm:text-base font-bold text-gray-900">
+          Matrix အရွယ်အစား (Rows &times; Columns)
+        </h2>
+        <span class="text-[11px] text-gray-400 font-medium">1 – 64</span>
+      </div>
+
+      <!-- Two Numeric Inputs: Rows & Columns -->
+      <div class="grid grid-cols-2 gap-3">
+        <div class="bg-white rounded-xl border border-gray-200 px-3 py-2 focus-within:border-sky-500 focus-within:ring-1 focus-within:ring-sky-500">
+          <label for="rowsInput" class="block text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Rows (အတန်း)</label>
+          <input id="rowsInput" type="number" min="1" max="64" value="16" class="w-full mt-0.5 text-base sm:text-lg font-bold text-gray-900 bg-transparent focus:outline-none" />
+        </div>
+
+        <div class="bg-white rounded-xl border border-gray-200 px-3 py-2 focus-within:border-sky-500 focus-within:ring-1 focus-within:ring-sky-500">
+          <label for="colsInput" class="block text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Columns (အတိုင်)</label>
+          <input id="colsInput" type="number" min="1" max="64" value="25" class="w-full mt-0.5 text-base sm:text-lg font-bold text-gray-900 bg-transparent focus:outline-none" />
+        </div>
+      </div>
+
+      <!-- Quick Size Presets -->
+      <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+        <span class="text-[11px] font-medium text-gray-500 mr-1">Presets:</span>
+        <button type="button" data-rows="8" data-cols="16" class="preset-btn px-2.5 py-1 rounded-full text-xs font-semibold bg-white border border-gray-200 text-gray-700 hover:border-sky-500 hover:text-sky-700 transition cursor-pointer">8 &times; 16</button>
+        <button type="button" data-rows="8" data-cols="32" class="preset-btn px-2.5 py-1 rounded-full text-xs font-semibold bg-white border border-gray-200 text-gray-700 hover:border-sky-500 hover:text-sky-700 transition cursor-pointer">8 &times; 32</button>
+        <button type="button" data-rows="16" data-cols="16" class="preset-btn px-2.5 py-1 rounded-full text-xs font-semibold bg-white border border-gray-200 text-gray-700 hover:border-sky-500 hover:text-sky-700 transition cursor-pointer">16 &times; 16</button>
+        <button type="button" data-rows="16" data-cols="25" class="preset-btn px-2.5 py-1 rounded-full text-xs font-semibold bg-white border border-gray-200 text-gray-700 hover:border-sky-500 hover:text-sky-700 transition cursor-pointer">16 &times; 25</button>
+      </div>
+    </section>
+
+    <hr class="border-gray-100" />
+
+    <!-- Section 1: Color Palette (15 Colors: ID 0 - 14) -->
+    <section aria-labelledby="sec-color">
+      <div class="flex items-center justify-between mb-3">
+        <h2 id="sec-color" class="text-base sm:text-lg font-bold text-gray-900">
+          1. အရောင်ရွေးပါ
+        </h2>
+        <span class="text-xs text-gray-400 font-medium">15 Colors (ID 0–14)</span>
+      </div>
+
+      <!-- 3-Column Color Card Grid -->
+      <div id="colorGrid" class="grid grid-cols-3 gap-2 sm:gap-2.5"></div>
+    </section>
+
+    <hr class="border-gray-100" />
+
+    <!-- Section 2: Dynamic Interactive LED Matrix Grid -->
+    <section aria-labelledby="sec-grid">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h2 id="sec-grid" class="text-base sm:text-lg font-bold text-gray-900 leading-snug">
+          2. Pixel ပေါ်မှာ နှိပ်ပြီး အရောင်ခြယ်ပါ
+        </h2>
+        <span id="selectedBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-sky-100 text-sky-800">
+          <span id="selectedBadgeDot" class="w-2.5 h-2.5 rounded-full bg-[#1A1A1A] border border-black/10"></span>
+          <span id="selectedBadgeText">Selected: GREEN</span>
+        </span>
+      </div>
+
+      <!-- Grid Container Card -->
+      <div class="bg-gray-50 rounded-2xl border border-gray-200/80 p-3 sm:p-4">
+        <div class="flex items-center justify-between text-[11px] sm:text-xs font-medium text-gray-500 mb-2">
+          <span id="colRangeLabel">Column: 0 - 24</span>
+          <span id="rowRangeLabel">Row: 0 - 15</span>
+        </div>
+
+        <!-- Dynamic Columns x Rows Grid -->
+        <div id="pixelGrid" class="grid gap-[2px] sm:gap-[3px] bg-gray-200/70 p-1.5 rounded-xl border border-gray-300/70"></div>
+
+        <p class="text-xs text-gray-500 mt-3 leading-relaxed">
+          အရောင်ခြယ်ရန် Pixel ကို နှိပ်ပါ (သို့) ဆွဲခြယ်ပါ။ Eraser သို့မဟုတ် OFF ဖြင့် ဖျက်နိုင်ပါသည်။
+        </p>
+      </div>
+
+      <!-- Tool Buttons: Paint, Eraser, Clear All -->
+      <div class="flex flex-wrap items-center gap-2.5 mt-3.5">
+        <button id="btnPaint" type="button" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold transition cursor-pointer bg-gray-800 text-white shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9.53 16.122a3 3 0 00-5.78 1.128 2.25 2.25 0 01-2.4 2.245 4.5 4.5 0 008.4-2.245c0-.399-.078-.78-.22-1.128zm0 0a15.998 15.998 0 003.388-1.62m-5.043-.025a15.994 15.994 0 011.622-3.395m3.42 3.42a15.995 15.995 0 004.764-4.648l3.876-5.814a1.151 1.151 0 00-1.597-1.597L14.146 6.32a15.996 15.996 0 00-4.649 4.763m3.42 3.42a6.776 6.776 0 00-3.42-3.42" />
+          </svg>
+          Paint
+        </button>
+
+        <button id="btnEraser" type="button" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold transition cursor-pointer bg-white text-gray-700 border border-gray-300 hover:bg-gray-50">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 19.5h-9m-4.72-3.22l8.44-8.44a2.25 2.25 0 013.18 0l2.82 2.82a2.25 2.25 0 010 3.18l-6.66 6.66H7.5l-1.72-1.72a2.25 2.25 0 010-3.18z" />
+          </svg>
+          Eraser
+        </button>
+
+        <button id="btnClearAll" type="button" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold transition cursor-pointer bg-white text-red-600 border border-red-300 hover:bg-red-50">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+          </svg>
+          Clear All
+        </button>
+      </div>
+    </section>
+
+    <hr class="border-gray-100" />
+
+    <!-- Section 3: Used Color Statistics -->
+    <section aria-labelledby="sec-stats">
+      <h2 id="sec-stats" class="text-base sm:text-lg font-bold text-gray-900 mb-3">
+        3. အသုံးပြုထားတဲ့ အရောင်အရေအတွက်
+      </h2>
+
+      <div id="colorStatsGrid" class="grid grid-cols-3 gap-y-2.5 gap-x-2 text-xs"></div>
+
+      <div class="flex items-center justify-between mt-4 pt-3 border-t border-gray-100">
+        <span class="text-sm font-bold text-gray-800">Total Pixels</span>
+        <span id="totalPixelsText" class="text-base sm:text-lg font-bold text-gray-900">0 / 400</span>
+      </div>
+    </section>
+
+    <hr class="border-gray-100" />
+
+    <!-- Section 4: Arduino Code Generation & Copy -->
+    <section aria-labelledby="sec-code" class="space-y-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="sec-code" class="text-base sm:text-lg font-bold text-gray-900">
+          4. Arduino Code ထုတ်ပေးခြင်း
+        </h2>
+
+        <div class="flex items-center gap-2">
+          <button id="btnGenerateCode" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition cursor-pointer shadow-xs">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M17.25 6.75L22.5 12l-5.25 5.25m-10.5 0L1.5 12l5.25-5.25m7.5-3l-4.5 16.5" />
+            </svg>
+            Generate Code
+          </button>
+
+          <button id="btnToggleCode" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 transition cursor-pointer">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
+            </svg>
+            <span id="toggleCodeLabel">Hide</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Editable Function & Buffer Name Bar -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-gray-50 px-3 py-2.5 rounded-xl border border-gray-200/80">
+        <div class="flex items-center justify-between gap-2">
+          <label for="funcNameInput" class="text-xs font-semibold text-gray-700">Function Name</label>
+          <input id="funcNameInput" type="text" value="Array_3" class="code-font text-xs font-semibold text-gray-900 bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 w-28 text-right focus:outline-none focus:ring-2 focus:ring-sky-500" />
+        </div>
+
+        <div class="flex items-center justify-between gap-2">
+          <label for="bufferNameInput" class="text-xs font-semibold text-gray-700">Buffer Name</label>
+          <input id="bufferNameInput" type="text" value="a16x25" class="code-font text-xs font-semibold text-gray-900 bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 w-28 text-right focus:outline-none focus:ring-2 focus:ring-sky-500" />
+        </div>
+      </div>
+
+      <!-- Code Output Container -->
+      <div id="codeBoxWrapper" class="bg-gray-100/90 rounded-2xl border border-gray-200 p-3.5 sm:p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
+            Auto Generated
+          </span>
+          <span id="codeDimensionsTag" class="text-xs font-medium text-gray-500">PIXEL[16][25] &middot; Arduino C++</span>
+        </div>
+
+        <pre id="codeOutput" class="code-font code-scroll text-[11px] sm:text-xs leading-relaxed text-gray-800 overflow-x-auto max-h-80 select-all"></pre>
+
+        <!-- Primary Copy Button -->
+        <button id="btnCopyFull" type="button" class="w-full py-3 px-4 rounded-full bg-[#1C1C1E] hover:bg-black text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 01-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 011.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 00-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 01-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 00-3.375-3.375h-1.5a1.125 1.125 0 01-1.125-1.125v-1.5a3.375 3.375 0 00-3.375-3.375H9.75" />
+          </svg>
+          <span id="copyFullLabel">Copy Arduino Code</span>
+        </button>
+      </div>
+
+      <!-- Secondary Copy Button (PIXEL Data Only) -->
+      <button id="btnCopyArrayOnly" type="button" class="w-full py-3 px-4 rounded-full bg-white hover:bg-gray-50 text-gray-800 border border-gray-300 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer">
+        <svg class="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 01-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 011.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 00-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 01-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 00-3.375-3.375h-1.5a1.125 1.125 0 01-1.125-1.125v-1.5a3.375 3.375 0 00-3.375-3.375H9.75" />
+        </svg>
+        <span id="copyArrayLabel">Copy PIXEL Data Only</span>
+      </button>
+    </section>
+
+  </main>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-gray-900 text-white text-xs sm:text-sm font-medium px-4 py-2.5 rounded-full shadow-lg opacity-0 pointer-events-none transition-opacity duration-200 z-50">
+    Copied to clipboard!
+  </div>
+
+  <script>
+    // 1. Dynamic Matrix Dimensions (Defaults: 16 x 25)
+    let rows = 16;
+    let cols = 25;
+    let bufferNameManuallyEdited = false;
+
+    // 2. 15 Distinct Colors (ID 0 to 14)
+    const COLORS = [
+      { id: 0,  name: 'OFF',      hex: '#1E1E20', rgb: [0, 0, 0],       border: false },
+      { id: 1,  name: 'GREEN',    hex: '#00D248', rgb: [0, 255, 0],     border: false },
+      { id: 2,  name: 'RED',      hex: '#FF2E2E', rgb: [255, 0, 0],     border: false },
+      { id: 3,  name: 'BLUE',     hex: '#2979FF', rgb: [0, 0, 255],     border: false },
+      { id: 4,  name: 'YELLOW',   hex: '#FFE600', rgb: [255, 255, 0],   border: false },
+      { id: 5,  name: 'ORANGE',   hex: '#FF8C1A', rgb: [255, 140, 0],   border: false },
+      { id: 6,  name: 'PURPLE',   hex: '#B347FF', rgb: [180, 0, 255],   border: false },
+      { id: 7,  name: 'CYAN',     hex: '#00E5E5', rgb: [0, 255, 255],   border: false },
+      { id: 8,  name: 'WHITE',    hex: '#FFFFFF', rgb: [255, 255, 255], border: true  },
+      { id: 9,  name: 'PINK',     hex: '#FF4DA6', rgb: [255, 50, 150],  border: false },
+      { id: 10, name: 'LIME',     hex: '#99FF00', rgb: [150, 255, 0],   border: false },
+      { id: 11, name: 'MAGENTA',  hex: '#FF00FF', rgb: [255, 0, 255],   border: false },
+      { id: 12, name: 'SKY BLUE', hex: '#38BDF8', rgb: [50, 180, 255],  border: false },
+      { id: 13, name: 'GOLD',     hex: '#F59E0B', rgb: [255, 190, 0],   border: false },
+      { id: 14, name: 'CORAL',    hex: '#FF6B6B', rgb: [255, 90, 90],   border: false }
+    ];
+
+// 3. Application State
+    let selectedColorId = 1; // Default to GREEN
+    let mode = 'paint';      // 'paint' | 'eraser'
+    let isDrawing = false;
+    let isCodeVisible = true;
+    let matrix = Array.from({ length: rows }, () => Array(cols).fill(0));
+    let cellElements = [];
+
+    // DOM Elements
+    const rowsInputEl = document.getElementById('rowsInput');
+    const colsInputEl = document.getElementById('colsInput');
+    const headerSubtitleEl = document.getElementById('headerSubtitle');
+    const headerPixelBadgeEl = document.getElementById('headerPixelBadge');
+    const colRangeLabelEl = document.getElementById('colRangeLabel');
+    const rowRangeLabelEl = document.getElementById('rowRangeLabel');
+    const colorGridEl = document.getElementById('colorGrid');
+    const pixelGridEl = document.getElementById('pixelGrid');
+    const colorStatsGridEl = document.getElementById('colorStatsGrid');
+    const totalPixelsTextEl = document.getElementById('totalPixelsText');
+    const selectedBadgeDotEl = document.getElementById('selectedBadgeDot');
+    const selectedBadgeTextEl = document.getElementById('selectedBadgeText');
+    const btnPaintEl = document.getElementById('btnPaint');
+    const btnEraserEl = document.getElementById('btnEraser');
+    const btnClearAllEl = document.getElementById('btnClearAll');
+    const btnGenerateCodeEl = document.getElementById('btnGenerateCode');
+    const btnToggleCodeEl = document.getElementById('btnToggleCode');
+    const toggleCodeLabelEl = document.getElementById('toggleCodeLabel');
+    const codeBoxWrapperEl = document.getElementById('codeBoxWrapper');
+    const codeDimensionsTagEl = document.getElementById('codeDimensionsTag');
+    const codeOutputEl = document.getElementById('codeOutput');
+    const funcNameInputEl = document.getElementById('funcNameInput');
+    const bufferNameInputEl = document.getElementById('bufferNameInput');
+    const btnCopyFullEl = document.getElementById('btnCopyFull');
+    const btnCopyArrayOnlyEl = document.getElementById('btnCopyArrayOnly');
+    const copyFullLabelEl = document.getElementById('copyFullLabel');
+    const copyArrayLabelEl = document.getElementById('copyArrayLabel');
+    const toastEl = document.getElementById('toast');
+    const presetBtns = document.querySelectorAll('.preset-btn');
+
+    // Update Matrix Dimensions Dynamically (preserving existing painted pixels inside bounds)
+    function updateDimensions(newRows, newCols, syncInputs = false) {
+      const validRows = Math.max(1, Math.min(64, parseInt(newRows, 10) || 1));
+      const validCols = Math.max(1, Math.min(64, parseInt(newCols, 10) || 1));
+
+      if (syncInputs) {
+        rowsInputEl.value = validRows;
+        colsInputEl.value = validCols;
+      }
+
+      // Preserve existing pixel values that fit within the new dimensions
+      const nextMatrix = Array.from({ length: validRows }, (_, r) =>
+        Array.from({ length: validCols }, (_, c) =>
+          (matrix[r] && matrix[r][c] !== undefined) ? matrix[r][c] : 0
+        )
+      );
+
+      rows = validRows;
+      cols = validCols;
+      matrix = nextMatrix;
+
+      // Auto-update buffer name (e.g., a8x16) unless the user manually customized it
+      if (!bufferNameManuallyEdited) {
+        bufferNameInputEl.value = `a${rows}x${cols}`;
+      }
+
+      // Update UI badges and labels
+      const totalCells = rows * cols;
+      headerSubtitleEl.innerHTML = `ESP32 &middot; WS2812B &middot; ${rows} &times; ${cols}`;
+      headerPixelBadgeEl.textContent = `${totalCells} Pixels`;
+      colRangeLabelEl.textContent = `Column: 0 - ${cols - 1}`;
+      rowRangeLabelEl.textContent = `Row: 0 - ${rows - 1}`;
+      codeDimensionsTagEl.innerHTML = `PIXEL[${rows}][${cols}] &middot; Arduino C++`;
+
+      // Highlight matching preset button
+      presetBtns.forEach((btn) => {
+        const pRows = parseInt(btn.dataset.rows, 10);
+        const pCols = parseInt(btn.dataset.cols, 10);
+        if (pRows === rows && pCols === cols) {
+          btn.className = 'preset-btn px-2.5 py-1 rounded-full text-xs font-semibold bg-sky-600 border border-sky-600 text-white transition cursor-pointer';
+        } else {
+          btn.className = 'preset-btn px-2.5 py-1 rounded-full text-xs font-semibold bg-white border border-gray-200 text-gray-700 hover:border-sky-500 hover:text-sky-700 transition cursor-pointer';
+        }
+      });
+
+      buildPixelGrid();
+      updateStatsAndCode();
+    }
+
+    // Render 15 Color Selection Cards
+    function renderColorPalette() {
+      colorGridEl.innerHTML = '';
+      COLORS.forEach((color) => {
+        const isSelected = (mode === 'paint' && selectedColorId === color.id) || (mode === 'eraser' && color.id === 0);
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = `relative flex items-center gap-2 p-2 sm:p-2.5 rounded-xl border text-left transition cursor-pointer ${
+          isSelected
+            ? 'border-sky-500 bg-sky-50/40 ring-1 ring-sky-500'
+            : 'border-gray-200 bg-white hover:border-gray-300'
+        }`;
+
+        card.innerHTML = `
+          <span class="w-6 h-6 sm:w-7 sm:h-7 rounded-lg shrink-0 ${color.border ? 'border border-gray-300' : ''}" style="background-color: ${color.hex};"></span>
+          <div class="min-w-0 flex-1">
+            <div class="text-[11px] sm:text-xs font-bold text-gray-900 truncate">${color.name}</div>
+            <div class="text-[10px] sm:text-[11px] text-gray-400 font-medium">ID: ${color.id}</div>
+          </div>
+          ${isSelected ? `
+            <span class="w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+              <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+              </svg>
+            </span>
+          ` : ''}
+        `;
+
+        card.addEventListener('click', () => {
+          selectedColorId = color.id;
+          mode = color.id === 0 ? 'eraser' : 'paint';
+          updateToolUI();
+          renderColorPalette();
+        });
+
+        colorGridEl.appendChild(card);
+      });
+    }
+
+    // Build Dynamic Rows x Columns Interactive Grid
+    function buildPixelGrid() {
+      pixelGridEl.innerHTML = '';
+      pixelGridEl.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+
+      // Adjust gap slightly for dense grids (>32 columns)
+      if (cols > 32) {
+        pixelGridEl.className = 'grid gap-[1px] bg-gray-200/70 p-1 rounded-xl border border-gray-300/70';
+      } else {
+        pixelGridEl.className = 'grid gap-[2px] sm:gap-[3px] bg-gray-200/70 p-1.5 rounded-xl border border-gray-300/70';
+      }
+
+      cellElements = Array.from({ length: rows }, () => Array(cols).fill(null));
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const cell = document.createElement('div');
+          cell.dataset.row = r;
+          cell.dataset.col = c;
+          cell.title = `Row ${r}, Col ${c}`;
+          cell.className = 'pixel-cell rounded-[2px] sm:rounded-[3px] cursor-crosshair';
+          const colorId = matrix[r][c] || 0;
+          cell.style.backgroundColor = COLORS[colorId].hex;
+
+          // Mouse events
+          cell.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            isDrawing = true;
+            paintCell(r, c);
+          });
+          cell.addEventListener('mouseenter', () => {
+            if (isDrawing) {
+              paintCell(r, c);
+            }
+          });
+
+          pixelGridEl.appendChild(cell);
+          cellElements[r][c] = cell;
+        }
+      }
+    }
+
+    function handleTouchPaint(e) {
+      e.preventDefault();
+      isDrawing = true;
+      const touch = e.touches[0];
+      if (!touch) return;
+      const target = document.elementFromPoint(touch.clientX, touch.clientY);
+      if (target && target.dataset && target.dataset.row !== undefined) {
+        const r = parseInt(target.dataset.row, 10);
+        const c = parseInt(target.dataset.col, 10);
+        paintCell(r, c);
+      }
+    }
+
+    // Paint a single cell
+    function paintCell(r, c) {
+      if (r < 0 || r >= rows || c < 0 || c >= cols) return;
+      const activeId = mode === 'eraser' ? 0 : selectedColorId;
+      if (matrix[r][c] === activeId) return;
+      matrix[r][c] = activeId;
+      const colorObj = COLORS[activeId];
+      cellElements[r][c].style.backgroundColor = colorObj.hex;
+      updateStatsAndCode();
+    }
+
+    // Update Paint / Eraser buttons & Selected badge
+    function updateToolUI() {
+      const activeId = mode === 'eraser' ? 0 : selectedColorId;
+      const activeColor = COLORS[activeId];
+
+      selectedBadgeDotEl.style.backgroundColor = activeColor.hex;
+      selectedBadgeTextEl.textContent = mode === 'eraser'
+        ? 'Selected: ERASER (OFF)'
+        : `Selected: ${activeColor.name}`;
+
+      if (mode === 'paint') {
+        btnPaintEl.className = 'inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold transition cursor-pointer bg-gray-800 text-white shadow-sm';
+        btnEraserEl.className = 'inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold transition cursor-pointer bg-white text-gray-700 border border-gray-300 hover:bg-gray-50';
+      } else {
+        btnEraserEl.className = 'inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold transition cursor-pointer bg-gray-800 text-white shadow-sm';
+        btnPaintEl.className = 'inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold transition cursor-pointer bg-white text-gray-700 border border-gray-300 hover:bg-gray-50';
+      }
+    }
+
+    // Update Color Counts & Generated Arduino C++ Code
+    function updateStatsAndCode() {
+      const counts = Array(COLORS.length).fill(0);
+      let litPixels = 0;
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const id = matrix[r][c];
+          counts[id]++;
+          if (id !== 0) litPixels++;
+        }
+      }
+
+      // Render 3-column stats breakdown
+      colorStatsGridEl.innerHTML = '';
+      COLORS.forEach((color) => {
+        const item = document.createElement('div');
+        item.className = 'flex items-start gap-2';
+        item.innerHTML = `
+          <span class="w-2.5 h-2.5 rounded-full mt-1 shrink-0 ${color.border ? 'border border-gray-300' : ''}" style="background-color: ${color.hex};"></span>
+          <div class="leading-tight">
+            <div class="font-semibold text-gray-800 text-[11px]">${color.name}</div>
+            <div class="text-gray-500 text-[11px]">${counts[color.id]} px</div>
+          </div>
+        `;
+        colorStatsGridEl.appendChild(item);
+      });
+
+      totalPixelsTextEl.textContent = `${litPixels} / ${rows * cols}`;
+      codeOutputEl.textContent = generateFullArduinoCode();
+    }
+
+    // Generate PIXEL[rows][cols] array string
+    function generatePixelArrayString() {
+      const lines = matrix.map((row, rIdx) => {
+        const comma = rIdx < rows - 1 ? ',' : '';
+        return `    {${row.join(',')}}${comma}`;
+      });
+      return `  const byte PIXEL[${rows}][${cols}] = {\n${lines.join('\n')}\n  };`;
+    }
+
+    // Generate Complete Arduino Function Code
+    function generateFullArduinoCode() {
+      const rawFunc = funcNameInputEl.value.trim();
+      const funcName = /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(rawFunc) ? rawFunc : 'Array_3';
+
+      const rawBuf = bufferNameInputEl.value.trim();
+      const bufName = /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(rawBuf) ? rawBuf : `a${rows}x${cols}`;
+
+      const commentLegend = COLORS.map((c) => `  // ${c.id} = ${c.name}`).join('\n');
+
+      const switchCases = COLORS.map((c) => {
+        return [
+          `        case ${c.id}:  // ${c.name}`,
+          `          ${bufName}[r][c][0] = ${c.rgb[0]};`,
+          `          ${bufName}[r][c][1] = ${c.rgb[1]};`,
+          `          ${bufName}[r][c][2] = ${c.rgb[2]};`,
+          `          break;`
+        ].join('\n');
+      }).join('\n\n');
+
+      return `void ${funcName}() {
+  clear${bufName}();
+
+${commentLegend}
+
+${generatePixelArrayString()}
+
+  // Convert Color ID to RGB
+  for (byte r = 0; r < ${rows}; r++) {
+    for (byte c = 0; c < ${cols}; c++) {
+      switch (PIXEL[r][c]) {
+${switchCases}
+      }
+    }
+  }
+}`;
+    }
+
+    // Clipboard Helper (works smoothly in iFrames & Mobile browsers)
+    function copyTextToClipboard(text, message, labelEl, originalLabel) {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast(message);
+        if (labelEl) {
+          labelEl.textContent = 'Copied!';
+          setTimeout(() => {
+            labelEl.textContent = originalLabel;
+          }, 1800);
+        }
+      } catch (err) {
+        showToast('Copy failed. Please copy manually.');
+      }
+      document.body.removeChild(textarea);
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.remove('opacity-0');
+      toastEl.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.remove('opacity-100');
+        toastEl.classList.add('opacity-0');
+      }, 2000);
+    }
+
+    // Rows & Columns Input Listeners (Instant update on typing & blur)
+    rowsInputEl.addEventListener('input', () => {
+      const val = parseInt(rowsInputEl.value, 10);
+      if (!isNaN(val) && val >= 1 && val <= 64) {
+        updateDimensions(val, cols, false);
+      }
+    });
+    rowsInputEl.addEventListener('change', () => {
+      updateDimensions(rowsInputEl.value, cols, true);
+    });
+
+    colsInputEl.addEventListener('input', () => {
+      const val = parseInt(colsInputEl.value, 10);
+      if (!isNaN(val) && val >= 1 && val <= 64) {
+        updateDimensions(rows, val, false);
+      }
+    });
+    colsInputEl.addEventListener('change', () => {
+      updateDimensions(rows, colsInputEl.value, true);
+    });
+
+    // Preset Buttons
+    presetBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pRows = parseInt(btn.dataset.rows, 10);
+        const pCols = parseInt(btn.dataset.cols, 10);
+        updateDimensions(pRows, pCols, true);
+        showToast(`Grid updated to ${pRows} × ${pCols}`);
+      });
+    });
+
+    // Global Mouse & Touch Drag Events
+    window.addEventListener('mouseup', () => {
+      if (isDrawing) {
+        isDrawing = false;
+        updateStatsAndCode();
+      }
+    });
+    pixelGridEl.addEventListener('touchstart', handleTouchPaint, { passive: false });
+    pixelGridEl.addEventListener('touchmove', handleTouchPaint, { passive: false });
+    pixelGridEl.addEventListener('touchend', () => {
+      isDrawing = false;
+      updateStatsAndCode();
+    });
+
+    // Tool Button Listeners
+    btnPaintEl.addEventListener('click', () => {
+      mode = 'paint';
+      if (selectedColorId === 0) selectedColorId = 1;
+      updateToolUI();
+      renderColorPalette();
+    });
+
+    btnEraserEl.addEventListener('click', () => {
+      mode = 'eraser';
+      updateToolUI();
+      renderColorPalette();
+    });
+
+    btnClearAllEl.addEventListener('click', () => {
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          matrix[r][c] = 0;
+          cellElements[r][c].style.backgroundColor = COLORS[0].hex;
+        }
+      }
+      updateStatsAndCode();
+      showToast(`All ${rows * cols} pixels cleared!`);
+    });
+
+    btnGenerateCodeEl.addEventListener('click', () => {
+      updateStatsAndCode();
+      isCodeVisible = true;
+      codeBoxWrapperEl.classList.remove('hidden');
+      toggleCodeLabelEl.textContent = 'Hide';
+      codeBoxWrapperEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      showToast('Arduino Code Generated!');
+    });
+
+    btnToggleCodeEl.addEventListener('click', () => {
+      isCodeVisible = !isCodeVisible;
+      if (isCodeVisible) {
+        codeBoxWrapperEl.classList.remove('hidden');
+        toggleCodeLabelEl.textContent = 'Hide';
+      } else {
+        codeBoxWrapperEl.classList.add('hidden');
+        toggleCodeLabelEl.textContent = 'Show';
+      }
+    });
+
+    funcNameInputEl.addEventListener('input', () => {
+      codeOutputEl.textContent = generateFullArduinoCode();
+    });
+
+    bufferNameInputEl.addEventListener('input', () => {
+      bufferNameManuallyEdited = true;
+      codeOutputEl.textContent = generateFullArduinoCode();
+    });
+
+    btnCopyFullEl.addEventListener('click', () => {
+      copyTextToClipboard(
+        generateFullArduinoCode(),
+        'Arduino Code Copied!',
+        copyFullLabelEl,
+        'Copy Arduino Code'
+      );
+    });
+
+    btnCopyArrayOnlyEl.addEventListener('click', () => {
+      copyTextToClipboard(
+        generatePixelArrayString(),
+        `PIXEL[${rows}][${cols}] Data Copied!`,
+        copyArrayLabelEl,
+        'Copy PIXEL Data Only'
+      );
+    });
+
+    // Initialize App
+    renderColorPalette();
+    updateToolUI();
+    updateDimensions(16, 25, true);
+  </script>
+</body>
+</html>
